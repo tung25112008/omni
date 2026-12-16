@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Ember • Tự nhảy
-// @version      1.0.0
+// @version      1.0.1
 // @match        https://me.solare.cc/*
 // @run-at       document-idle
 // @grant        none
@@ -22,7 +22,7 @@
     box-shadow:0 3px #16183d;white-space:nowrap;display:none`;
   document.body.append(button);
 
-  let root, active = false, detach, lastPlay, saved, saveStart, started, lastFrame;
+  let root, active = false, detach, lastPlay, saveStart, started, lastFrame;
   const inside = selector => root.querySelector(selector);
   function label(text, color) {
     if (button.textContent !== text) {
@@ -86,10 +86,9 @@
       lastTime = now; lastX = center;
       const spin = Math.sin(angle - previousAngle);
       previousAngle = angle;
-      // Let the round finish normally so Ember saves time, sparks and worlds.
-      if (count >= 30 || fired || !spin || Math.abs(spin) > .3) return;
+      if (fired || !spin || Math.abs(spin) > .3) return;
       const vx = Math.cos(angle), vy = Math.sin(angle), dy = ty - y;
-      const flight = (Math.hypot(tx - x, dy) - radius) / scale / (360 + 1.5 * count);
+      const flight = (Math.hypot(tx - x, dy) - radius) / scale / (360 + 1.5 * Math.min(count, 60));
       const dx = tx - x + Math.max(-65, Math.min(65, speed)) * scale * flight;
       if (vx * dx + vy * dy <= 0) return;
       // Aim across the line between planets to pick up sparks, keeping the
@@ -117,24 +116,29 @@
   function playing() {
     return inside('.em-hud:not([hidden])') && !inside('#emPause:not([hidden])');
   }
-  // The result screen first shows the previous quests. Wait for the game
-  // to replace the rows with the saved progress before clicking Again.
-  const results = new MutationObserver(records => {
-    for (const record of records) {
-      if (record.target.id === 'emQs' && record.removedNodes.length && record.addedNodes.length) {
-        saved = record.target;
-      }
+  // Ember replaces the old quest rows after saving. Watch only the results
+  // list, not the HUD (which changes on every score update).
+  let pendingList, firstQuest;
+  function saveConfirmed(result) {
+    const first = result.querySelector('.em-q');
+    if (result !== pendingList) {
+      pendingList = result;
+      firstQuest = first;
     }
-  });
+    if (first && first !== firstQuest) return true;
+    // Auto may have been enabled after the rows were already replaced.
+    const note = inside('#emSave');
+    if (note?.classList.contains('ok') || result.querySelector('.em-q.just')) return true;
+    const numbers = note?.textContent.match(/\d+/g);
+    return numbers?.length === 2 && Number(numbers[1]) === result.querySelectorAll('.em-q').length;
+  }
   function tick() {
     const game = document.querySelector('.ember:not(.out)');
     if (game !== root) {
       stop();
-      results.disconnect();
-      saved = null;
       root = game;
+      pendingList = firstQuest = null;
       button.style.display = root ? 'block' : 'none';
-      if (root) results.observe(root, {childList:true, subtree:true});
     }
     if (!active || document.hidden || !root) return;
     const now = performance.now();
@@ -145,7 +149,7 @@
       return;
     }
     if (playing()) {
-      lastPlay = saveStart = saved = null;
+      lastPlay = saveStart = pendingList = firstQuest = null;
       if (!detach) {
         detach = track(inside('canvas.em-cv'), inside('#emWorlds'));
         lastFrame = now;
@@ -153,18 +157,23 @@
       if (now - lastFrame > 8000) stop('Mất tín hiệu');
       return;
     }
+    detach?.();
+    detach = null;
     const play = inside('[data-em="play"]');
     if (!play) return;
     if (inside('.em-note.bad')) return stop('Lỗi lưu • Dừng');
-    const result = inside('#emQs');
-    if (result && result !== saved) {
-      saveStart ??= now;
-      if (now - saveStart > 15000) stop('Kiểm tra lưu');
-      return;
-    }
     const quests = inside('.em-qs');
     if (!quests?.querySelector('.em-q')) return stop('Chưa có nhiệm vụ');
     if (!quests.querySelector('.em-q:not(.done):not(.just)')) return stop('Đã hoàn thành');
+    if (quests.id === 'emQs' && !saveConfirmed(quests)) {
+      saveStart ??= now;
+      if (now - saveStart > 15000) label('Chờ lưu • Dừng', '#7ce4c9');
+      return;
+    }
+    if (saveStart) {
+      saveStart = null;
+      label('Dừng tự chơi', '#7ce4c9');
+    }
     if (lastPlay === play || play.classList.contains('busy')) {
       if (now - started > 20000) stop('Chưa vào được');
       return;

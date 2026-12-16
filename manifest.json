@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Ember • Tự nhảy",
   "description": "Canh quỹ đạo, nhảy và chơi lại trên màn hình Ember của Solare. Bật hoặc dừng ngay trong game.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minimum_chrome_version": "111",
   "content_scripts": [{
     "matches": ["https://me.solare.cc/*"],
